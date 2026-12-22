@@ -1,0 +1,25 @@
+{
+  "name": "Chess Master : For Beginners",
+  "short_name": "Chess Master",
+  "description": "Offline Black & Gold Chess App with Coach U Myat Maung, Game Review, Opening Library, and Burmese/English support.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#080B0A",
+  "theme_color": "#080B0A",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
