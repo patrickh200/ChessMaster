@@ -1,4 +1,4 @@
-const CACHE_NAME = "chess-master-beginners-v1";
+const CACHE_NAME = "chess-master-beginners-v2";
 const ASSETS = [
   "./",
   "./index.html",
@@ -22,7 +22,19 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  // Network-first for HTML pages so updates on GitHub arrive automatically on the phone APK
+  if (req.mode === "navigate" || (req.headers.get("accept") || "").includes("text/html")) {
+    event.respondWith(
+      fetch(req).then((res) => {
+        const copy = res.clone();
+        caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+        return res;
+      }).catch(() => caches.match(req).then((c) => c || caches.match("./index.html")))
+    );
+    return;
+  }
   event.respondWith(
-    caches.match(event.request).then((cached) => cached || fetch(event.request))
+    caches.match(req).then((cached) => cached || fetch(req))
   );
 });
