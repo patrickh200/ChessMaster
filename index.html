@@ -1698,6 +1698,8 @@ body.in-game .snow-layer { display: none !important; }
 }
 
 </style>
+<script defer src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+<script defer src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
 </head>
 <body class="app-theme-obsidian board-blackgold">
 <div class="liquid-bg" aria-hidden="true"></div>
@@ -2258,6 +2260,20 @@ body.in-game .snow-layer { display: none !important; }
           <button class="coach-inline-btn" id="btn-prof-save" style="background:rgba(198,164,90,0.28);" data-i18n="save_profile">သိမ်းမည်</button>
         </div>
       </div>
+    </div>
+
+
+    <div class="panel" style="border-color:rgba(198,164,90,0.48);">
+      <div class="panel-title">🔐 Google အကောင့် ချိတ်ဆက်မှု (Verified Gmail Login)</div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <button class="btn-gold" id="btn-google-signin" style="padding:10px 14px;font-size:0.86rem;flex:1;min-width:180px;">G Sign in with Google</button>
+        <button class="coach-inline-btn" id="btn-google-signout" style="display:none;padding:9px 12px;">Sign out</button>
+      </div>
+      <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
+        <button class="coach-inline-btn" id="btn-sync-cloud">☁️ Cloud သိမ်းမည်</button>
+        <button class="coach-inline-btn" id="btn-restore-cloud">⬇️ Cloud ပြန်ယူမည်</button>
+      </div>
+      <div id="gmail-status-text" style="font-size:0.78rem;color:var(--text-sec);margin-top:7px;">Google အကောင့် မဝင်ရသေးပါ</div>
     </div>
 
     <div class="panel">
@@ -3860,6 +3876,11 @@ const PST = {
 let _aiDeadline = 0;
 let _aiAborted = false;
 let _killerMoves = [];
+let _tt = new Map();
+
+function _ttKey(g, depth) {
+  return g.board.join("") + g.turn + g.castling + (g.ep == null ? "-" : g.ep) + ":" + depth;
+}
 
 function _sameMove(a, b) {
   return !!(a && b && a.from === b.from && a.to === b.to && (a.promo || null) === (b.promo || null));
@@ -4030,6 +4051,16 @@ function negamax(g, depth, alpha, beta, ply, qDepth, style) {
   if (g.halfmove >= 100 || g.isInsufficientMaterial()) return 0;
   if (depth <= 0) return quiesce(g, alpha, beta, qDepth, style);
 
+  const origAlpha = alpha;
+  const key = _ttKey(g, depth);
+  const hit = _tt.get(key);
+  if (hit) {
+    if (hit.flag === 0) return hit.score;
+    if (hit.flag === 1 && hit.score > alpha) alpha = hit.score;
+    else if (hit.flag === 2 && hit.score < beta) beta = hit.score;
+    if (alpha >= beta) return hit.score;
+  }
+
   legal.sort((a, b) => scoreMove(b, style, ply) - scoreMove(a, style, ply));
   let best = -Infinity;
   for (let i = 0; i < legal.length; i++) {
@@ -4051,6 +4082,11 @@ function negamax(g, depth, alpha, beta, ply, qDepth, style) {
       }
       break;
     }
+  }
+  if (!_aiAborted) {
+    if (_tt.size > 60000) _tt.clear();
+    const flag = best <= origAlpha ? 2 : (best >= beta ? 1 : 0);
+    _tt.set(key, { score: best, flag });
   }
   return best;
 }
@@ -4095,6 +4131,7 @@ function findBestMove(game, diffKey, style) {
   const qDepth = cfg.qDepth || 3;
   const maxDepth = cfg.idMax || cfg.depth;
   _killerMoves = [];
+  if (_tt.size > 40000) _tt.clear();
   _aiAborted = false;
   _aiDeadline = cfg.timeMs ? (Date.now() + cfg.timeMs) : 0;
 
@@ -4690,6 +4727,32 @@ const DEFAULT_STATS = {
   history: []
 };
 
+function computeSaveSig(statsObj) {
+  const payload = JSON.stringify({
+    e: Number(statsObj.elo || 0),
+    c: Number(statsObj.coins || 0),
+    w: Number(statsObj.wins || 0),
+    l: Number(statsObj.losses || 0),
+    d: Number(statsObj.draws || 0),
+    g: String(statsObj.linkedGmail || ""),
+    p: (statsObj.unlockedPieces || []).slice().sort(),
+    b: (statsObj.unlockedBoards || []).slice().sort(),
+    t: (statsObj.unlockedAppThemes || []).slice().sort(),
+    co: (statsObj.unlockedCoaches || []).slice().sort()
+  });
+  let h1 = 0x811c9dc5, h2 = 0x9e3779b9;
+  for (let i = 0; i < payload.length; i++) {
+    const ch = payload.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193);
+    h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b);
+  }
+  return ((h1 >>> 0).toString(16) + "-" + (h2 >>> 0).toString(16));
+}
+
+function emailToDbKey(email) {
+  return String(email || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "_");
+}
+
 function loadStore() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -4701,6 +4764,20 @@ function loadStore() {
     if (!Array.isArray(st.unlockedAppThemes)) st.unlockedAppThemes = ["obsidian"];
     if (!Array.isArray(st.unlockedCoaches)) st.unlockedCoaches = ["myat"];
     if (typeof st.coins !== "number") st.coins = 0;
+
+    // One-time ELO rebalance: anyone currently above 2000 ELO loses 1000 ELO
+    if (!st.elo2000ResetApplied) {
+      if (st.elo > 2000) {
+        st.elo = Math.max(200, st.elo - 1000);
+      }
+      st.elo2000ResetApplied = true;
+    }
+
+    // Tamper detection (triggers only when a previous signed save exists and signature mismatches)
+    if (parsed._sig && parsed._sig !== computeSaveSig(st)) {
+      st.banned = true;
+      st.banReason = "Local save data tampering detected (M Coin / ELO modified illegally).";
+    }
     return { settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) }, stats: st };
   } catch (e) {
     return { settings: { ...DEFAULT_SETTINGS }, stats: { ...DEFAULT_STATS } };
@@ -4709,7 +4786,8 @@ function loadStore() {
 
 function saveStore() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ settings: state.settings, stats: state.stats }));
+    const _sig = computeSaveSig(state.stats);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ settings: state.settings, stats: state.stats, _sig }));
   } catch (e) {}
 }
 
@@ -5282,7 +5360,7 @@ function executeMove(moveObj) {
   state.hintMove = null;
   state.lastMove = { from: entry.move.from, to: entry.move.to };
   if (state.mode === "online" && movedColor === state.humanColor && !moveObj._remote) {
-    pushOnlineMove(entry.move, entry.san);
+    pushOnlineMove(entry.move, entry.san, state.game.history.length - 1);
   }
   state.animLock = true;
 
@@ -5353,16 +5431,16 @@ function finishGame(reason, winner) {
     const totalMoves = Math.max(1, Math.ceil(state.game.history.length / 2));
     const score = winner === state.humanColor ? 1 : (winner === null ? 0.5 : 0);
     let delta = 0;
-    const diffBonusMap = { beginner: 0, easy: 0, medium: 2, hard: 6, expert: 10, master: 15 };
-    const diffBonus = (state.mode === "online") ? 4 : (diffBonusMap[state.cpuDiff] || 0);
+    const diffBonusMap = { beginner: 0, easy: 1, medium: 2, hard: 3, expert: 4, master: 5 };
+    const diffBonus = (state.mode === "online") ? 2 : (diffBonusMap[state.cpuDiff] || 0);
     if (score === 1) {
-      // At least +10 ELO; faster wins + stronger AI earn up to +45 ELO
-      delta = Math.min(45, Math.max(10, 32 - Math.floor(totalMoves / 3)) + diffBonus);
+      // Wins give small ELO gain (+5 to +15)
+      delta = Math.min(15, Math.max(5, 10 - Math.floor(totalMoves / 12)) + diffBonus);
     } else if (score === 0) {
-      // Loss deducts between -15 and -30 (quick losses lose closer to -30, resilient losses closer to -15)
-      delta = -Math.max(15, Math.min(30, 30 - Math.floor(totalMoves / 3)));
+      // Losses deduct heavy ELO (-25 to -45)
+      delta = -Math.max(25, Math.min(45, 45 - Math.floor(totalMoves / 2)));
     } else {
-      delta = 2;
+      delta = 0;
     }
     state.stats.elo = Math.max(200, Math.min(3000, state.stats.elo + delta));
     if (score === 1) state.stats.wins++;
@@ -6488,8 +6566,11 @@ function stopOnlinePolling() {
 async function fbFetch(path, opts = {}) {
   const base = getOnlineDbUrl();
   if (!base) throw new Error("NO_DB");
-  const res = await fetch(`${base}/${path}.json`, {
-    method: opts.method || "GET",
+  const method = opts.method || "GET";
+  const bust = method === "GET" ? `?_=${Date.now()}` : "";
+  const res = await fetch(`${base}/${path}.json${bust}`, {
+    method,
+    cache: "no-store",
     headers: opts.body ? { "Content-Type": "application/json" } : undefined,
     body: opts.body ? JSON.stringify(opts.body) : undefined
   });
@@ -6570,19 +6651,28 @@ async function joinOnlineRoom() {
   }
 }
 
-async function pushOnlineMove(move, san) {
+async function pushOnlineMove(move, san, moveIdx) {
   const code = state.onlineRoomCode;
   if (!code) return;
-  const idx = state.onlineSyncedCount;
-  state.onlineSyncedCount++;
-  try {
-    await fbFetch(`rooms/${code}/moves/${idx}`, {
-      method: "PUT",
-      body: { from: move.from, to: move.to, promo: move.promo || null, san, by: state.humanColor }
-    });
-  } catch (e) {
-    showToast(t("online_conn_err"));
+  const idx = (typeof moveIdx === "number" && moveIdx >= 0) ? moveIdx : Math.max(0, state.game.history.length - 1);
+  const payload = {
+    from: Number(move.from),
+    to: Number(move.to),
+    promo: move.promo || null,
+    san: String(san || ""),
+    by: state.humanColor,
+    ts: Date.now()
+  };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await fbFetch(`rooms/${code}/moves/${idx}`, { method: "PUT", body: payload });
+      state.onlineSyncedCount = Math.max(state.onlineSyncedCount, idx + 1);
+      return;
+    } catch (e) {
+      if (attempt < 2) await new Promise(r => setTimeout(r, 450 * (attempt + 1)));
+    }
   }
+  showToast(t("online_conn_err"));
 }
 
 async function pushOnlineResign(winner) {
@@ -6612,12 +6702,31 @@ function startOnlineMatchSync() {
         state.onlineBusy = false;
         return;
       }
-      const moves = Array.isArray(room.moves) ? room.moves.filter(Boolean) : [];
-      if (moves.length > state.onlineSyncedCount) {
-        const nextMv = moves[state.onlineSyncedCount];
-        state.onlineSyncedCount++;
-        if (nextMv && nextMv.by !== state.humanColor) {
-          executeMove({ from: nextMv.from, to: nextMv.to, promo: nextMv.promo || null, _remote: true });
+      // Normalize Firebase moves (Firebase can return either an Array or an Object keyed by "0","1",...)
+      const rawMoves = room.moves;
+      let moveByIdx = {};
+      if (Array.isArray(rawMoves)) {
+        for (let k = 0; k < rawMoves.length; k++) {
+          if (rawMoves[k]) moveByIdx[k] = rawMoves[k];
+        }
+      } else if (rawMoves && typeof rawMoves === "object") {
+        for (const k of Object.keys(rawMoves)) {
+          const idxNum = Number(k);
+          if (!Number.isNaN(idxNum) && rawMoves[k]) moveByIdx[idxNum] = rawMoves[k];
+        }
+      }
+      const expectedIdx = state.game.history.length;
+      const nextMv = moveByIdx[expectedIdx];
+      if (nextMv && nextMv.by && nextMv.by !== state.humanColor && state.game.turn === nextMv.by) {
+        const legal = state.game.legalMoves();
+        const match = legal.find(m =>
+          m.from === Number(nextMv.from) &&
+          m.to === Number(nextMv.to) &&
+          (m.promo || null) === (nextMv.promo || null)
+        );
+        if (match) {
+          state.onlineSyncedCount = expectedIdx + 1;
+          executeMove({ ...match, _remote: true });
         }
       }
     } catch (e) {}
@@ -7019,9 +7128,232 @@ function init() {
     audio.sfx("promo");
     showToast("🎄 +60 M Coin!");
   });
+
+function showBanOverlay(reason, account) {
+  const ov = $("ban-overlay");
+  if (!ov) return;
+  ov.style.display = "flex";
+  if ($("ban-reason-text") && reason) $("ban-reason-text").textContent = reason;
+  if ($("ban-account-text")) $("ban-account-text").textContent = account ? `Account: ${account}` : "";
+}
+
+function enforceBanIfNeeded() {
+  if (state.stats && state.stats.banned) {
+    showBanOverlay(
+      state.stats.banReason || "မသမာမှု သို့မဟုတ် ဒေတာပြင်ဆင်မှု တွေ့ရှိရသောကြောင့် ဤအကောင့်ကို ပိတ်ပင်ထားပါသည်။",
+      state.stats.linkedGmail || ""
+    );
+    return true;
+  }
+  return false;
+}
+
+async function checkRemoteBan() {
+  const email = state.stats.linkedGmail;
+  if (!email) return false;
+  const dbUrl = (state.settings.firebaseUrl || "https://chessmastermm-default-rtdb.asia-southeast1.firebasedatabase.app").replace(/\/+$/, "");
+  const key = emailToDbKey(email);
+  try {
+    const res = await fetch(`${dbUrl}/bans/${key}.json`);
+    if (!res.ok) return false;
+    const data = await res.json();
+    if (data && data.banned === true) {
+      state.stats.banned = true;
+      state.stats.banReason = data.reason || "Account suspended by administrator for suspicious activity.";
+      saveStore();
+      enforceBanIfNeeded();
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyAv_cQ9IA61dXO7a_1gfefz85gBkDGiR1c",
+  authDomain: "chessmastermm.firebaseapp.com",
+  databaseURL: "https://chessmastermm-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "chessmastermm",
+  storageBucket: "chessmastermm.firebasestorage.app",
+  messagingSenderId: "1027493624073",
+  appId: "1:1027493624073:web:748393c7050589336cfbd8",
+  measurementId: "G-GNRC12RX9P"
+};
+let _fbAuth = null;
+
+function initFirebaseAuthSafe() {
+  try {
+    if (!window.firebase || !window.firebase.initializeApp || !window.firebase.auth) return null;
+    if (!window.firebase.apps || !window.firebase.apps.length) {
+      window.firebase.initializeApp(FIREBASE_CONFIG);
+    }
+    if (!_fbAuth) {
+      _fbAuth = window.firebase.auth();
+      _fbAuth.onAuthStateChanged(async user => {
+        if (user && user.email) {
+          state.stats.linkedGmail = user.email.toLowerCase();
+          state.stats.googleUid = user.uid || "";
+          if (!state.stats.profileName && user.displayName) state.stats.profileName = user.displayName.slice(0, 20);
+          saveStore();
+          syncGmailUI();
+          renderStatsViews();
+          await checkRemoteBan();
+        } else {
+          syncGmailUI();
+        }
+      });
+    }
+    return _fbAuth;
+  } catch (e) {
+    return null;
+  }
+}
+
+function syncGmailUI() {
+  const st = $("gmail-status-text");
+  const btnIn = $("btn-google-signin");
+  const btnOut = $("btn-google-signout");
+  const email = state.stats.linkedGmail || "";
+  const verified = !!state.stats.googleUid;
+  if (btnOut) btnOut.style.display = email ? "inline-flex" : "none";
+  if (btnIn) {
+    btnIn.textContent = verified
+      ? (state.settings.lang === "my" ? "✓ Google ချိတ်ပြီး (အကောင့်ပြောင်းရန်)" : "✓ Signed in (Switch account)")
+      : "G  Sign in with Google";
+  }
+  if (st) {
+    st.textContent = email
+      ? (state.settings.lang === "my"
+          ? `✓ Verified Google: ${email}`
+          : `✓ Verified Google: ${email}`)
+      : (state.settings.lang === "my"
+          ? "Google အကောင့် မဝင်ရသေးပါ"
+          : "Not signed in with Google yet");
+  }
+}
+
+async function syncAccountToCloud() {
+  const email = state.stats.linkedGmail;
+  if (!email) { showToast(state.settings.lang === "my" ? "အရင်ဆုံး Gmail ချိတ်ဆက်ပါ" : "Link a Gmail first"); return; }
+  const dbUrl = (state.settings.firebaseUrl || "https://chessmastermm-default-rtdb.asia-southeast1.firebasedatabase.app").replace(/\/+$/, "");
+  const key = emailToDbKey(email);
+  try {
+    const payload = {
+      email,
+      name: state.stats.profileName || "",
+      elo: state.stats.elo,
+      coins: state.stats.coins,
+      wins: state.stats.wins,
+      losses: state.stats.losses,
+      draws: state.stats.draws,
+      unlockedPieces: state.stats.unlockedPieces,
+      unlockedBoards: state.stats.unlockedBoards,
+      unlockedAppThemes: state.stats.unlockedAppThemes,
+      unlockedCoaches: state.stats.unlockedCoaches,
+      elo2000ResetApplied: !!state.stats.elo2000ResetApplied,
+      updatedAt: Date.now()
+    };
+    const res = await fetch(`${dbUrl}/accounts/${key}.json`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) showToast(state.settings.lang === "my" ? "Cloud ပေါ်သိမ်းပြီးပါပြီ" : "Saved to cloud");
+    else showToast(state.settings.lang === "my" ? "Cloud သိမ်းမရပါ (Rules စစ်ပါ)" : "Cloud save blocked (check Firebase rules)");
+  } catch (e) {
+    showToast(state.settings.lang === "my" ? "အင်တာနက် ချိတ်ဆက်မှု မရှိပါ" : "Offline — cannot sync");
+  }
+}
+
+async function restoreAccountFromCloud() {
+  const email = state.stats.linkedGmail;
+  if (!email) { showToast(state.settings.lang === "my" ? "အရင်ဆုံး Gmail ချိတ်ဆက်ပါ" : "Link a Gmail first"); return; }
+  const dbUrl = (state.settings.firebaseUrl || "https://chessmastermm-default-rtdb.asia-southeast1.firebasedatabase.app").replace(/\/+$/, "");
+  const key = emailToDbKey(email);
+  try {
+    const res = await fetch(`${dbUrl}/accounts/${key}.json`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    if (!data) { showToast(state.settings.lang === "my" ? "Cloud မှာ ဒေတာမရှိသေးပါ" : "No cloud save found"); return; }
+    if (typeof data.elo === "number") state.stats.elo = data.elo;
+    if (typeof data.coins === "number") state.stats.coins = data.coins;
+    if (typeof data.wins === "number") state.stats.wins = data.wins;
+    if (typeof data.losses === "number") state.stats.losses = data.losses;
+    if (typeof data.draws === "number") state.stats.draws = data.draws;
+    if (Array.isArray(data.unlockedPieces)) state.stats.unlockedPieces = data.unlockedPieces;
+    if (Array.isArray(data.unlockedBoards)) state.stats.unlockedBoards = data.unlockedBoards;
+    if (Array.isArray(data.unlockedAppThemes)) state.stats.unlockedAppThemes = data.unlockedAppThemes;
+    if (Array.isArray(data.unlockedCoaches)) state.stats.unlockedCoaches = data.unlockedCoaches;
+    if (data.elo2000ResetApplied) state.stats.elo2000ResetApplied = true;
+    saveStore();
+    renderStatsViews();
+    applyAppearance();
+    await checkRemoteBan();
+    showToast(state.settings.lang === "my" ? "Cloud ဒေတာ ပြန်ယူပြီးပါပြီ" : "Restored from cloud");
+  } catch (e) {
+    showToast(state.settings.lang === "my" ? "Cloud ပြန်ယူမရပါ" : "Could not restore from cloud");
+  }
+}
+
+function bindSecurityAndGmailUI() {
+  syncGmailUI();
+  const signInBtn = $("btn-google-signin");
+  if (signInBtn) signInBtn.addEventListener("click", async () => {
+    const auth = initFirebaseAuthSafe();
+    if (!auth) {
+      showToast(state.settings.lang === "my"
+        ? "အင်တာနက် ဖွင့်ပြီး ခဏစောင့်ကာ ပြန်နှိပ်ပါ"
+        : "Go online and try again in a moment");
+      return;
+    }
+    const provider = new window.firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+    try {
+      const res = await auth.signInWithPopup(provider);
+      if (res && res.user) {
+        state.stats.linkedGmail = (res.user.email || "").toLowerCase();
+        state.stats.googleUid = res.user.uid || "";
+        saveStore();
+        syncGmailUI();
+        showToast(state.settings.lang === "my" ? "Google အကောင့် ချိတ်ဆက်ပြီးပါပြီ" : "Signed in with Google");
+        await checkRemoteBan();
+      }
+    } catch (err) {
+      if (err && (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment")) {
+        try { await auth.signInWithRedirect(provider); } catch (e2) {}
+      } else {
+        showToast(state.settings.lang === "my"
+          ? "Google Login မအောင်မြင်ပါ (Firebase Auth စစ်ပါ)"
+          : "Google Sign-In failed (check Firebase Auth settings)");
+      }
+    }
+  });
+  const signOutBtn = $("btn-google-signout");
+  if (signOutBtn) signOutBtn.addEventListener("click", async () => {
+    const auth = initFirebaseAuthSafe();
+    try { if (auth) await auth.signOut(); } catch (e) {}
+    state.stats.linkedGmail = "";
+    state.stats.googleUid = "";
+    saveStore();
+    syncGmailUI();
+    showToast(state.settings.lang === "my" ? "Google အကောင့်မှ ထွက်ပြီးပါပြီ" : "Signed out");
+  });
+  const syncBtn = $("btn-sync-cloud");
+  if (syncBtn) syncBtn.addEventListener("click", syncAccountToCloud);
+  const restBtn = $("btn-restore-cloud");
+  if (restBtn) restBtn.addEventListener("click", restoreAccountFromCloud);
+
+  // Initialize Auth once deferred SDK scripts finish loading
+  if (document.readyState === "complete") initFirebaseAuthSafe();
+  else window.addEventListener("load", () => initFirebaseAuthSafe(), { once: true });
+
+  enforceBanIfNeeded();
+  checkRemoteBan();
+}
+
   populateSnow();
   if (state.settings && state.settings.selectedCoachId) state.selectedCoachId = state.settings.selectedCoachId;
   renderCoachSelector();
+  bindSecurityAndGmailUI();
 
   // Initial render
   applyAppearance();
@@ -7039,5 +7371,16 @@ function init() {
 
 window.addEventListener("DOMContentLoaded", init);
 </script>
+
+<!-- ================= BAN / SUSPENSION OVERLAY ================= -->
+<div id="ban-overlay" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(10,8,9,0.96);align-items:center;justify-content:center;padding:24px;text-align:center;">
+  <div style="max-width:380px;background:#1A1214;border:2px solid #D9534F;border-radius:16px;padding:28px 22px;box-shadow:0 20px 60px rgba(0,0,0,0.8);">
+    <div style="font-size:2.4rem;margin-bottom:8px;">⛔</div>
+    <div style="font-size:1.25rem;font-weight:800;color:#FF7B76;margin-bottom:8px;">Account Suspended / Banned</div>
+    <div id="ban-reason-text" style="font-size:0.88rem;color:#E6DCD8;line-height:1.5;margin-bottom:14px;">မသမာမှု သို့မဟုတ် ဒေတာပြင်ဆင်မှု တွေ့ရှိရသောကြောင့် ဤအကောင့်ကို ပိတ်ပင်ထားပါသည်။</div>
+    <div id="ban-account-text" style="font-size:0.78rem;color:#B8A8A5;"></div>
+  </div>
+</div>
+
 </body>
 </html>
