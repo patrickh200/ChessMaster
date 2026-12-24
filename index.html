@@ -1698,8 +1698,6 @@ body.in-game .snow-layer { display: none !important; }
 }
 
 </style>
-<script defer src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
-<script defer src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
 </head>
 <body class="app-theme-obsidian board-blackgold">
 <div class="liquid-bg" aria-hidden="true"></div>
@@ -2263,18 +2261,6 @@ body.in-game .snow-layer { display: none !important; }
     </div>
 
 
-    <div class="panel" style="border-color:rgba(198,164,90,0.48);">
-      <div class="panel-title">🔐 Google အကောင့် ချိတ်ဆက်မှု (Verified Gmail Login)</div>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        <button class="btn-gold" id="btn-google-signin" style="padding:10px 14px;font-size:0.86rem;flex:1;min-width:180px;">G Sign in with Google</button>
-        <button class="coach-inline-btn" id="btn-google-signout" style="display:none;padding:9px 12px;">Sign out</button>
-      </div>
-      <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
-        <button class="coach-inline-btn" id="btn-sync-cloud">☁️ Cloud သိမ်းမည်</button>
-        <button class="coach-inline-btn" id="btn-restore-cloud">⬇️ Cloud ပြန်ယူမည်</button>
-      </div>
-      <div id="gmail-status-text" style="font-size:0.78rem;color:var(--text-sec);margin-top:7px;">Google အကောင့် မဝင်ရသေးပါ</div>
-    </div>
 
     <div class="panel">
       <div class="option-grid cols-2" style="gap:10px;">
@@ -7168,186 +7154,8 @@ async function checkRemoteBan() {
   return false;
 }
 
-const FIREBASE_CONFIG = {
-  apiKey: "AIzaSyAv_cQ9IA61dXO7a_1gfefz85gBkDGiR1c",
-  authDomain: "chessmastermm.firebaseapp.com",
-  databaseURL: "https://chessmastermm-default-rtdb.asia-southeast1.firebasedatabase.app",
-  projectId: "chessmastermm",
-  storageBucket: "chessmastermm.firebasestorage.app",
-  messagingSenderId: "1027493624073",
-  appId: "1:1027493624073:web:748393c7050589336cfbd8",
-  measurementId: "G-GNRC12RX9P"
-};
-let _fbAuth = null;
-
-function initFirebaseAuthSafe() {
-  try {
-    if (!window.firebase || !window.firebase.initializeApp || !window.firebase.auth) return null;
-    if (!window.firebase.apps || !window.firebase.apps.length) {
-      window.firebase.initializeApp(FIREBASE_CONFIG);
-    }
-    if (!_fbAuth) {
-      _fbAuth = window.firebase.auth();
-      _fbAuth.onAuthStateChanged(async user => {
-        if (user && user.email) {
-          state.stats.linkedGmail = user.email.toLowerCase();
-          state.stats.googleUid = user.uid || "";
-          if (!state.stats.profileName && user.displayName) state.stats.profileName = user.displayName.slice(0, 20);
-          saveStore();
-          syncGmailUI();
-          renderStatsViews();
-          await checkRemoteBan();
-        } else {
-          syncGmailUI();
-        }
-      });
-    }
-    return _fbAuth;
-  } catch (e) {
-    return null;
-  }
-}
-
-function syncGmailUI() {
-  const st = $("gmail-status-text");
-  const btnIn = $("btn-google-signin");
-  const btnOut = $("btn-google-signout");
-  const email = state.stats.linkedGmail || "";
-  const verified = !!state.stats.googleUid;
-  if (btnOut) btnOut.style.display = email ? "inline-flex" : "none";
-  if (btnIn) {
-    btnIn.textContent = verified
-      ? (state.settings.lang === "my" ? "✓ Google ချိတ်ပြီး (အကောင့်ပြောင်းရန်)" : "✓ Signed in (Switch account)")
-      : "G  Sign in with Google";
-  }
-  if (st) {
-    st.textContent = email
-      ? (state.settings.lang === "my"
-          ? `✓ Verified Google: ${email}`
-          : `✓ Verified Google: ${email}`)
-      : (state.settings.lang === "my"
-          ? "Google အကောင့် မဝင်ရသေးပါ"
-          : "Not signed in with Google yet");
-  }
-}
-
-async function syncAccountToCloud() {
-  const email = state.stats.linkedGmail;
-  if (!email) { showToast(state.settings.lang === "my" ? "အရင်ဆုံး Gmail ချိတ်ဆက်ပါ" : "Link a Gmail first"); return; }
-  const dbUrl = (state.settings.firebaseUrl || "https://chessmastermm-default-rtdb.asia-southeast1.firebasedatabase.app").replace(/\/+$/, "");
-  const key = emailToDbKey(email);
-  try {
-    const payload = {
-      email,
-      name: state.stats.profileName || "",
-      elo: state.stats.elo,
-      coins: state.stats.coins,
-      wins: state.stats.wins,
-      losses: state.stats.losses,
-      draws: state.stats.draws,
-      unlockedPieces: state.stats.unlockedPieces,
-      unlockedBoards: state.stats.unlockedBoards,
-      unlockedAppThemes: state.stats.unlockedAppThemes,
-      unlockedCoaches: state.stats.unlockedCoaches,
-      elo2000ResetApplied: !!state.stats.elo2000ResetApplied,
-      updatedAt: Date.now()
-    };
-    const res = await fetch(`${dbUrl}/accounts/${key}.json`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-    if (res.ok) showToast(state.settings.lang === "my" ? "Cloud ပေါ်သိမ်းပြီးပါပြီ" : "Saved to cloud");
-    else showToast(state.settings.lang === "my" ? "Cloud သိမ်းမရပါ (Rules စစ်ပါ)" : "Cloud save blocked (check Firebase rules)");
-  } catch (e) {
-    showToast(state.settings.lang === "my" ? "အင်တာနက် ချိတ်ဆက်မှု မရှိပါ" : "Offline — cannot sync");
-  }
-}
-
-async function restoreAccountFromCloud() {
-  const email = state.stats.linkedGmail;
-  if (!email) { showToast(state.settings.lang === "my" ? "အရင်ဆုံး Gmail ချိတ်ဆက်ပါ" : "Link a Gmail first"); return; }
-  const dbUrl = (state.settings.firebaseUrl || "https://chessmastermm-default-rtdb.asia-southeast1.firebasedatabase.app").replace(/\/+$/, "");
-  const key = emailToDbKey(email);
-  try {
-    const res = await fetch(`${dbUrl}/accounts/${key}.json`);
-    if (!res.ok) throw new Error("fetch failed");
-    const data = await res.json();
-    if (!data) { showToast(state.settings.lang === "my" ? "Cloud မှာ ဒေတာမရှိသေးပါ" : "No cloud save found"); return; }
-    if (typeof data.elo === "number") state.stats.elo = data.elo;
-    if (typeof data.coins === "number") state.stats.coins = data.coins;
-    if (typeof data.wins === "number") state.stats.wins = data.wins;
-    if (typeof data.losses === "number") state.stats.losses = data.losses;
-    if (typeof data.draws === "number") state.stats.draws = data.draws;
-    if (Array.isArray(data.unlockedPieces)) state.stats.unlockedPieces = data.unlockedPieces;
-    if (Array.isArray(data.unlockedBoards)) state.stats.unlockedBoards = data.unlockedBoards;
-    if (Array.isArray(data.unlockedAppThemes)) state.stats.unlockedAppThemes = data.unlockedAppThemes;
-    if (Array.isArray(data.unlockedCoaches)) state.stats.unlockedCoaches = data.unlockedCoaches;
-    if (data.elo2000ResetApplied) state.stats.elo2000ResetApplied = true;
-    saveStore();
-    renderStatsViews();
-    applyAppearance();
-    await checkRemoteBan();
-    showToast(state.settings.lang === "my" ? "Cloud ဒေတာ ပြန်ယူပြီးပါပြီ" : "Restored from cloud");
-  } catch (e) {
-    showToast(state.settings.lang === "my" ? "Cloud ပြန်ယူမရပါ" : "Could not restore from cloud");
-  }
-}
-
 function bindSecurityAndGmailUI() {
-  syncGmailUI();
-  const signInBtn = $("btn-google-signin");
-  if (signInBtn) signInBtn.addEventListener("click", async () => {
-    const auth = initFirebaseAuthSafe();
-    if (!auth) {
-      showToast(state.settings.lang === "my"
-        ? "အင်တာနက် ဖွင့်ပြီး ခဏစောင့်ကာ ပြန်နှိပ်ပါ"
-        : "Go online and try again in a moment");
-      return;
-    }
-    const provider = new window.firebase.auth.GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: "select_account" });
-    try {
-      const res = await auth.signInWithPopup(provider);
-      if (res && res.user) {
-        state.stats.linkedGmail = (res.user.email || "").toLowerCase();
-        state.stats.googleUid = res.user.uid || "";
-        saveStore();
-        syncGmailUI();
-        showToast(state.settings.lang === "my" ? "Google အကောင့် ချိတ်ဆက်ပြီးပါပြီ" : "Signed in with Google");
-        await checkRemoteBan();
-      }
-    } catch (err) {
-      if (err && (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment")) {
-        try { await auth.signInWithRedirect(provider); } catch (e2) {}
-      } else {
-        showToast(state.settings.lang === "my"
-          ? "Google Login မအောင်မြင်ပါ (Firebase Auth စစ်ပါ)"
-          : "Google Sign-In failed (check Firebase Auth settings)");
-      }
-    }
-  });
-  const signOutBtn = $("btn-google-signout");
-  if (signOutBtn) signOutBtn.addEventListener("click", async () => {
-    const auth = initFirebaseAuthSafe();
-    try { if (auth) await auth.signOut(); } catch (e) {}
-    state.stats.linkedGmail = "";
-    state.stats.googleUid = "";
-    saveStore();
-    syncGmailUI();
-    showToast(state.settings.lang === "my" ? "Google အကောင့်မှ ထွက်ပြီးပါပြီ" : "Signed out");
-  });
-  const syncBtn = $("btn-sync-cloud");
-  if (syncBtn) syncBtn.addEventListener("click", syncAccountToCloud);
-  const restBtn = $("btn-restore-cloud");
-  if (restBtn) restBtn.addEventListener("click", restoreAccountFromCloud);
-
-  // Initialize Auth once deferred SDK scripts finish loading
-  if (document.readyState === "complete") initFirebaseAuthSafe();
-  else window.addEventListener("load", () => initFirebaseAuthSafe(), { once: true });
-
   enforceBanIfNeeded();
-  checkRemoteBan();
 }
 
   populateSnow();
