@@ -1,4 +1,4 @@
-const CACHE_NAME = "chess-master-beginners-v19";
+const CACHE_NAME = "chess-master-beginners-v20";
 const ASSETS = [
   "./",
   "./index.html",
@@ -34,7 +34,17 @@ self.addEventListener("fetch", (event) => {
     );
     return;
   }
+  // Cache-first with runtime caching so optional stockfish-19-lite-single.js/.wasm work offline after first load
   event.respondWith(
-    caches.match(req).then((cached) => cached || fetch(req))
+    caches.match(req).then((cached) => {
+      if (cached) return cached;
+      return fetch(req).then((res) => {
+        if (res && res.ok && req.method === "GET" && (req.url.includes("stockfish-19") || req.url.startsWith(self.location.origin))) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+        }
+        return res;
+      });
+    })
   );
 });

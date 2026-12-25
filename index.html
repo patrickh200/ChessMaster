@@ -5182,7 +5182,7 @@ function startNewMatch(opts) {
     : state.mode === "coach"
     ? t("menu_coach")
     : (state.mode === "cpu" ? `${t("menu_cpu")} · ${t("diff_" + state.cpuDiff)}` : t("menu_pvp"));
-  $("game-engine-badge").textContent = (state.mode === "cpu" || state.mode === "coach") ? `~${DIFF_META[state.cpuDiff].rating} ELO` : "";
+  updateEngineBadge();
   $("game-coach-banner").classList.toggle("show", state.mode === "coach");
   if (state.mode === "coach") {
     const cid = state.selectedCoachId;
@@ -5389,21 +5389,169 @@ function executeMove(moveObj) {
   });
 }
 
+// ================= STOCKFISH 19 (LITE-SINGLE WASM) ENGINE =================
+// Place stockfish-19-lite-single.js and stockfish-19-lite-single.wasm next to index.html.
+// Falls back seamlessly to the built-in offline JS engine if not present or unavailable.
+// Stockfish is free software licensed under GPL-3.0 (https://github.com/nmrugg/stockfish.js).
+const SF19_DIFF_OPTS = {
+  beginner: { skill: 0,  movetime: 120,  depth: 4  },
+  easy:     { skill: 3,  movetime: 220,  depth: 6  },
+  medium:   { skill: 7,  movetime: 380,  depth: 8  },
+  hard:     { skill: 12, movetime: 700,  depth: 11 },
+  expert:   { skill: 16, movetime: 1100, depth: 14 },
+  master:   { skill: 20, movetime: 1800, depth: 16 }
+};
+
+const SF19 = {
+  worker: null,
+  status: "idle", // idle | loading | ready | unavailable
+  pending: null,
+  initPromise: null,
+  init() {
+    if (this.status === "ready") return Promise.resolve(true);
+    if (this.status === "unavailable") return Promise.resolve(false);
+    if (this.initPromise) return this.initPromise;
+    this.status = "loading";
+    this.initPromise = new Promise((resolve) => {
+      if (typeof Worker === "undefined") {
+        this.status = "unavailable";
+        return resolve(false);
+      }
+      let settled = false;
+      const fail = () => {
+        if (settled) return;
+        settled = true;
+        try { if (this.worker) this.worker.terminate(); } catch (e) {}
+        this.worker = null;
+        this.status = "unavailable";
+        resolve(false);
+      };
+      const timer = setTimeout(fail, 6500);
+      try {
+        const w = new Worker("./stockfish-19-lite-single.js");
+        this.worker = w;
+        w.onerror = () => { clearTimeout(timer); fail(); };
+        w.onmessage = (ev) => {
+          const line = String(ev.data || "").trim();
+          if (!line) return;
+          if (line === "uciok") {
+            w.postMessage("isready");
+            return;
+          }
+          if (line === "readyok") {
+            if (!settled) {
+              settled = true;
+              clearTimeout(timer);
+              this.status = "ready";
+              updateEngineBadge();
+              resolve(true);
+            }
+            return;
+          }
+          if (line.startsWith("bestmove ") && this.pending) {
+            const uci = line.split(/\s+/)[1];
+            const cb = this.pending;
+            this.pending = null;
+            cb(uci && uci !== "(none)" ? uci : null);
+          }
+        };
+        w.postMessage("uci");
+      } catch (e) {
+        clearTimeout(timer);
+        fail();
+      }
+    });
+    return this.initPromise;
+  },
+  getBestMove(fen, diffKey) {
+    return new Promise((resolve) => {
+      if (this.status !== "ready" || !this.worker) return resolve(null);
+      const cfg = SF19_DIFF_OPTS[diffKey] || SF19_DIFF_OPTS.medium;
+      let done = false;
+      const finish = (uci) => {
+        if (done) return;
+        done = true;
+        clearTimeout(to);
+        if (this.pending === finish) this.pending = null;
+        resolve(uci);
+      };
+      const to = setTimeout(() => {
+        try { this.worker.postMessage("stop"); } catch (e) {}
+        finish(null);
+      }, cfg.movetime + 3500);
+      this.pending = finish;
+      try {
+        this.worker.postMessage("setoption name Skill Level value " + cfg.skill);
+        this.worker.postMessage("position fen " + fen);
+        this.worker.postMessage(`go depth ${cfg.depth} movetime ${cfg.movetime}`);
+      } catch (e) {
+        finish(null);
+      }
+    });
+  }
+};
+
+function gameToFEN(game) {
+  const parts = game.posKey().split(" ");
+  parts[0] = parts[0].replace(/\/+$/, "");
+  return `${parts[0]} ${parts[1]} ${parts[2]} ${parts[3]} ${game.halfmove || 0} ${game.fullmove || 1}`;
+}
+
+function uciToLegalMove(game, uci) {
+  if (!uci || uci.length < 4) return null;
+  const from = ChessGame.sqToIdx(uci.slice(0, 2));
+  const to = ChessGame.sqToIdx(uci.slice(2, 4));
+  const promo = uci[4] ? uci[4].toUpperCase() : "";
+  const legals = game.legalMoves();
+  return legals.find(m => m.from === from && m.to === to && (!promo || (m.promo || "").toUpperCase() === promo)) || null;
+}
+
+function updateEngineBadge() {
+  const el = $("game-engine-badge");
+  if (!el) return;
+  if (state.mode === "cpu" || state.mode === "coach") {
+    const rating = (DIFF_META[state.cpuDiff] || DIFF_META.medium).rating;
+    el.textContent = SF19.status === "ready" ? `SF19 · ~${rating} ELO` : `~${rating} ELO`;
+  } else {
+    el.textContent = "";
+  }
+}
+
 function scheduleCpuMove() {
   state.cpuThinking = true;
   updateGameChrome();
-  state.cpuTimer = setTimeout(() => {
+  state.cpuTimer = setTimeout(async () => {
     if (state.gameOver || state.currentScreen !== "screen-game") {
       state.cpuThinking = false;
       return;
     }
     const activeCo = COACH_LIST.find(x => x.id === state.selectedCoachId);
     const aiStyle = state.mode === "coach" ? ((activeCo && activeCo.style) || "patient") : "balanced";
-    const move = findBestMove(state.game, state.cpuDiff, aiStyle);
+    let move = null;
+
+    // Keep Patrick's Shadow Viper Double Gambit book in the opening; use Stockfish 19 everywhere else when available
+    const usePatrickBook = (state.mode === "coach" && aiStyle === "patrick" && state.game.history.length < 10);
+    if (!usePatrickBook) {
+      const ready = await SF19.init();
+      if (state.gameOver || state.currentScreen !== "screen-game") {
+        state.cpuThinking = false;
+        return;
+      }
+      if (ready) {
+        const uci = await SF19.getBestMove(gameToFEN(state.game), state.cpuDiff);
+        if (state.gameOver || state.currentScreen !== "screen-game") {
+          state.cpuThinking = false;
+          return;
+        }
+        move = uciToLegalMove(state.game, uci);
+      }
+    }
+
+    if (!move) move = findBestMove(state.game, state.cpuDiff, aiStyle);
     state.cpuThinking = false;
     if (move) executeMove(move);
     else updateGameChrome();
-  }, 240);
+  }, 220);
 }
 
 function finishGame(reason, winner) {
@@ -7415,6 +7563,7 @@ function bindSecurityAndGmailUI() {
   updateEloSetupView();
   syncSettingsUI();
   renderProfileUI();
+  setTimeout(() => { try { SF19.init(); } catch (e) {} }, 1200);
 }
 
 
