@@ -1,0 +1,51 @@
+{
+  "id": "./",
+  "name": "Chess Master: Myanmar",
+  "short_name": "Chess Master MM",
+  "description": "Offline-first Black & Gold Chess App for Myanmar with Stockfish 19, verified tactical puzzles & Puzzle Rush, interactive lessons, Analysis Board, Coach Mode, Beginners Guide, Rank System, Daily Challenges, and 30 Openings.",
+  "lang": "my",
+  "dir": "ltr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "orientation": "portrait",
+  "background_color": "#080B0A",
+  "theme_color": "#080B0A",
+  "categories": [
+    "games",
+    "board",
+    "education",
+    "entertainment"
+  ],
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
