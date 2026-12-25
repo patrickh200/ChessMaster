@@ -2260,7 +2260,23 @@ body.in-game .snow-layer { display: none !important; }
       </div>
     </div>
 
-
+    <div class="panel" id="cloud-account-panel" style="border-color:rgba(198,164,90,0.45);">
+      <div class="panel-title">🔐 အကောင့် သိမ်းဆည်းမှု (Username & Password)</div>
+      <div id="cloud-auth-inputs" style="display:flex;flex-direction:column;gap:7px;">
+        <input type="text" id="cloud-user-input" class="num-input" maxlength="20" autocapitalize="none" autocomplete="username" placeholder="Username (a-z, 0-9, အနည်းဆုံး ၃ လုံး)" style="padding:8px 10px;font-size:0.88rem;">
+        <input type="password" id="cloud-pass-input" class="num-input" maxlength="40" autocomplete="current-password" placeholder="Password (အနည်းဆုံး ၆ လုံး)" style="padding:8px 10px;font-size:0.88rem;">
+        <div style="display:flex;gap:8px;">
+          <button class="btn-gold" id="btn-cloud-register" style="flex:1;padding:9px 10px;font-size:0.84rem;">အကောင့်ဖွင့်မည်</button>
+          <button class="coach-inline-btn" id="btn-cloud-login" style="flex:1;padding:9px 10px;font-size:0.84rem;justify-content:center;">ဝင်မည် (Log In)</button>
+        </div>
+      </div>
+      <div id="cloud-logged-in-actions" style="display:none;gap:6px;flex-wrap:wrap;margin-top:4px;">
+        <button class="btn-gold" id="btn-cloud-save" style="flex:1;min-width:110px;padding:9px 10px;font-size:0.82rem;">☁️ Cloud သိမ်း</button>
+        <button class="coach-inline-btn" id="btn-cloud-restore" style="flex:1;min-width:100px;padding:9px 10px;font-size:0.82rem;justify-content:center;">⬇️ ပြန်ယူ</button>
+        <button class="coach-inline-btn" id="btn-cloud-logout" style="padding:9px 10px;font-size:0.82rem;">ထွက်မည်</button>
+      </div>
+      <div id="cloud-acct-status" style="font-size:0.78rem;color:var(--text-sec);margin-top:7px;">App ဖျက်မိရင် ပြန်ဝင်နိုင်အောင် Username & Password ဖြင့် သိမ်းထားနိုင်ပါသည်။</div>
+    </div>
 
     <div class="panel">
       <div class="option-grid cols-2" style="gap:10px;">
@@ -4710,6 +4726,8 @@ const DEFAULT_STATS = {
   wins: 0,
   losses: 0,
   draws: 0,
+  cloudUsername: "",
+  cloudPassHash: "",
   history: []
 };
 
@@ -5419,12 +5437,20 @@ function finishGame(reason, winner) {
     let delta = 0;
     const diffBonusMap = { beginner: 0, easy: 1, medium: 2, hard: 3, expert: 4, master: 5 };
     const diffBonus = (state.mode === "online") ? 2 : (diffBonusMap[state.cpuDiff] || 0);
+    const oppElo = (state.mode === "online") ? state.stats.elo : ((DIFF_META[state.cpuDiff] || DIFF_META.medium).rating);
+    let noGainLowerAi = false;
     if (score === 1) {
-      // Wins give small ELO gain (+5 to +15)
-      delta = Math.min(15, Math.max(5, 10 - Math.floor(totalMoves / 12)) + diffBonus);
+      // Anti-farming: only gain ELO when beating an equal or stronger opponent
+      if ((state.mode === "cpu" || state.mode === "coach") && oppElo < state.stats.elo) {
+        delta = 0;
+        noGainLowerAi = true;
+      } else {
+        delta = Math.min(15, Math.max(5, 10 - Math.floor(totalMoves / 12)) + diffBonus);
+      }
     } else if (score === 0) {
-      // Losses deduct heavy ELO (-25 to -45)
-      delta = -Math.max(25, Math.min(45, 45 - Math.floor(totalMoves / 2)));
+      // Losses deduct 30 to 60 ELO (heavier loss against weaker AI)
+      const baseLoss = 45 - Math.floor(totalMoves / 3) + Math.round((state.stats.elo - oppElo) / 40);
+      delta = -Math.max(30, Math.min(60, baseLoss));
     } else {
       delta = 0;
     }
@@ -5444,12 +5470,16 @@ function finishGame(reason, winner) {
     });
     if (state.stats.history.length > 30) state.stats.history.length = 30;
     const sign = delta >= 0 ? "+" : "";
-    eloDeltaText = `${t("elo_change")}: ${sign}${delta} → ${state.stats.elo} · +${coinReward} M Coin`;
+    const noGainNote = noGainLowerAi
+      ? `<div style="font-size:0.78rem;color:var(--text-sec);margin-top:4px;">${state.settings.lang === "my" ? "သင့် ELO ထက်နိမ့်သော AI ဖြစ်၍ ELO မတက်ပါ (တန်းတူ/ပိုမြင့်မှ တက်ပါမည်)" : "AI ELO is lower than yours — beat an equal or stronger AI to gain ELO"}</div>`
+      : "";
+    eloDeltaText = `${t("elo_change")}: ${sign}${delta} → ${state.stats.elo} · +${coinReward} M Coin${noGainNote}`;
   } else {
     eloDeltaText = `+${coinReward} M Coin`;
   }
   saveStore();
   renderStatsViews();
+  if (typeof autoCloudSaveQuiet === "function") autoCloudSaveQuiet();
 
   $("result-title").textContent = titles[reason] || reason;
   $("result-body").innerHTML = `${body}${eloDeltaText ? `<div style="margin-top:8px;color:var(--gold-light);font-weight:700;">${eloDeltaText.trim()}</div>` : ""}`;
@@ -7154,8 +7184,224 @@ async function checkRemoteBan() {
   return false;
 }
 
+function normalizeCloudUser(u) {
+  return String(u || "").trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
+}
+
+function fallbackHash(str) {
+  let h1 = 0x811c9dc5, h2 = 0x9e3779b9, h3 = 0x85ebca6b;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = Math.imul(h2 ^ (c + i * 7), 0x85ebca6b);
+    h3 = Math.imul(h3 ^ (c * 3 + i), 0xc2b2ae35);
+  }
+  return "fb_" + (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0") + (h3 >>> 0).toString(16).padStart(8, "0");
+}
+
+async function hashCloudPassword(username, password) {
+  const salted = `chessmastermm:${username}:${password}`;
+  try {
+    if (window.crypto && window.crypto.subtle && window.TextEncoder) {
+      const buf = new TextEncoder().encode(salted);
+      const dig = await window.crypto.subtle.digest("SHA-256", buf);
+      return "sha_" + Array.from(new Uint8Array(dig)).map(b => b.toString(16).padStart(2, "0")).join("");
+    }
+  } catch (e) {}
+  return fallbackHash(salted);
+}
+
+function getCloudDbUrl() {
+  return (state.settings.firebaseUrl || "https://chessmastermm-default-rtdb.asia-southeast1.firebasedatabase.app").replace(/\/+$/, "");
+}
+
+function syncCloudAcctUI() {
+  const inputs = $("cloud-auth-inputs");
+  const actions = $("cloud-logged-in-actions");
+  const st = $("cloud-acct-status");
+  const u = state.stats.cloudUsername || "";
+  if (inputs) inputs.style.display = u ? "none" : "flex";
+  if (actions) actions.style.display = u ? "flex" : "none";
+  if (st) {
+    st.textContent = u
+      ? (state.settings.lang === "my"
+          ? `✓ ဝင်ထားသော အကောင့်: ${u} (အလိုအလျောက် Cloud သိမ်းပေးနေပါသည်)`
+          : `✓ Logged in as: ${u} (auto-sync enabled)`)
+      : (state.settings.lang === "my"
+          ? "App ဖျက်မိရင် ပြန်ဝင်နိုင်အောင် Username & Password ဖြင့် သိမ်းထားနိုင်ပါသည်။"
+          : "Use a Username & Password to back up and restore your account.");
+  }
+}
+
+function buildCloudPayload(username, passHash) {
+  return {
+    username,
+    passHash,
+    name: state.stats.profileName || "",
+    elo: state.stats.elo,
+    coins: state.stats.coins,
+    wins: state.stats.wins,
+    losses: state.stats.losses,
+    draws: state.stats.draws,
+    unlockedPieces: state.stats.unlockedPieces,
+    unlockedBoards: state.stats.unlockedBoards,
+    unlockedAppThemes: state.stats.unlockedAppThemes,
+    unlockedCoaches: state.stats.unlockedCoaches,
+    elo2000ResetApplied: !!state.stats.elo2000ResetApplied,
+    updatedAt: Date.now()
+  };
+}
+
+function applyCloudData(data, username, passHash) {
+  state.stats.cloudUsername = username;
+  state.stats.cloudPassHash = passHash;
+  if (data.name) state.stats.profileName = String(data.name).slice(0, 20);
+  if (typeof data.elo === "number") state.stats.elo = Math.max(200, Math.min(3000, data.elo));
+  if (typeof data.coins === "number") state.stats.coins = Math.max(0, data.coins);
+  if (typeof data.wins === "number") state.stats.wins = Math.max(0, data.wins);
+  if (typeof data.losses === "number") state.stats.losses = Math.max(0, data.losses);
+  if (typeof data.draws === "number") state.stats.draws = Math.max(0, data.draws);
+  if (Array.isArray(data.unlockedPieces)) state.stats.unlockedPieces = data.unlockedPieces;
+  if (Array.isArray(data.unlockedBoards)) state.stats.unlockedBoards = data.unlockedBoards;
+  if (Array.isArray(data.unlockedAppThemes)) state.stats.unlockedAppThemes = data.unlockedAppThemes;
+  if (Array.isArray(data.unlockedCoaches)) state.stats.unlockedCoaches = data.unlockedCoaches;
+  if (data.elo2000ResetApplied) state.stats.elo2000ResetApplied = true;
+  saveStore();
+  renderStatsViews();
+  renderProfileUI();
+  applyAppearance();
+  syncCloudAcctUI();
+}
+
+async function autoCloudSaveQuiet() {
+  const u = state.stats.cloudUsername;
+  const h = state.stats.cloudPassHash;
+  if (!u || !h) return;
+  try {
+    await fetch(`${getCloudDbUrl()}/users/${encodeURIComponent(u)}.json`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(buildCloudPayload(u, h))
+    });
+  } catch (e) {}
+}
+
+async function handleCloudRegister() {
+  const rawU = ($("cloud-user-input")?.value || "").trim();
+  const u = normalizeCloudUser(rawU);
+  const pw = $("cloud-pass-input")?.value || "";
+  if (u.length < 3) { showToast(state.settings.lang === "my" ? "Username အနည်းဆုံး ၃ လုံး (a-z, 0-9) ထည့်ပါ" : "Username must be at least 3 chars (a-z, 0-9)"); return; }
+  if (pw.length < 6) { showToast(state.settings.lang === "my" ? "Password အနည်းဆုံး ၆ လုံး ထည့်ပါ" : "Password must be at least 6 characters"); return; }
+  try {
+    const url = `${getCloudDbUrl()}/users/${encodeURIComponent(u)}.json?_=${Date.now()}`;
+    const check = await fetch(url, { cache: "no-store" });
+    if (!check.ok) { showToast(state.settings.lang === "my" ? "Cloud ချိတ်မရပါ (Firebase Rules စစ်ပါ)" : "Cannot reach cloud (check Firebase rules)"); return; }
+    const existing = await check.json();
+    if (existing && existing.passHash) {
+      showToast(state.settings.lang === "my" ? "ဤ Username ကို သုံးထားပြီးသားပါ — Log In နှိပ်ပါ" : "Username already exists — tap Log In");
+      return;
+    }
+    const passHash = await hashCloudPassword(u, pw);
+    const put = await fetch(`${getCloudDbUrl()}/users/${encodeURIComponent(u)}.json`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(buildCloudPayload(u, passHash))
+    });
+    if (!put.ok) { showToast(state.settings.lang === "my" ? "အကောင့်ဖွင့်မရပါ (Firebase Rules စစ်ပါ)" : "Could not save account (check rules)"); return; }
+    state.stats.cloudUsername = u;
+    state.stats.cloudPassHash = passHash;
+    if ($("cloud-pass-input")) $("cloud-pass-input").value = "";
+    saveStore();
+    syncCloudAcctUI();
+    showToast(state.settings.lang === "my" ? `အကောင့်ဖွင့်ပြီး သိမ်းပြီးပါပြီ: ${u}` : `Account created & saved: ${u}`);
+  } catch (e) {
+    showToast(state.settings.lang === "my" ? "အင်တာနက် ချိတ်ဆက်မှု မရှိပါ" : "Offline — cannot register");
+  }
+}
+
+async function handleCloudLogin() {
+  const u = normalizeCloudUser($("cloud-user-input")?.value || "");
+  const pw = $("cloud-pass-input")?.value || "";
+  if (u.length < 3 || pw.length < 6) {
+    showToast(state.settings.lang === "my" ? "Username နဲ့ Password ပြည့်စုံစွာ ထည့်ပါ" : "Enter username & password");
+    return;
+  }
+  try {
+    const res = await fetch(`${getCloudDbUrl()}/users/${encodeURIComponent(u)}.json?_=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) { showToast(state.settings.lang === "my" ? "Cloud ချိတ်မရပါ" : "Cannot reach cloud"); return; }
+    const data = await res.json();
+    if (!data || !data.passHash) {
+      showToast(state.settings.lang === "my" ? "ဤ Username မရှိသေးပါ" : "Username not found");
+      return;
+    }
+    const passHash = await hashCloudPassword(u, pw);
+    if (data.passHash !== passHash) {
+      showToast(state.settings.lang === "my" ? "Password မှားနေပါသည်" : "Incorrect password");
+      return;
+    }
+    applyCloudData(data, u, passHash);
+    if ($("cloud-pass-input")) $("cloud-pass-input").value = "";
+    showToast(state.settings.lang === "my" ? `ပြန်ဝင်ပြီးပါပြီ: ${u}` : `Welcome back: ${u}`);
+  } catch (e) {
+    showToast(state.settings.lang === "my" ? "အင်တာနက် ချိတ်ဆက်မှု မရှိပါ" : "Offline — cannot log in");
+  }
+}
+
+async function handleCloudSaveManual() {
+  const u = state.stats.cloudUsername;
+  const h = state.stats.cloudPassHash;
+  if (!u || !h) return;
+  try {
+    const put = await fetch(`${getCloudDbUrl()}/users/${encodeURIComponent(u)}.json`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(buildCloudPayload(u, h))
+    });
+    if (put.ok) showToast(state.settings.lang === "my" ? "Cloud ပေါ်သိမ်းပြီးပါပြီ" : "Saved to cloud");
+    else showToast(state.settings.lang === "my" ? "Cloud သိမ်းမရပါ (Rules စစ်ပါ)" : "Cloud save failed (check rules)");
+  } catch (e) {
+    showToast(state.settings.lang === "my" ? "အင်တာနက် ချိတ်ဆက်မှု မရှိပါ" : "Offline — cannot save");
+  }
+}
+
+async function handleCloudRestoreManual() {
+  const u = state.stats.cloudUsername;
+  const h = state.stats.cloudPassHash;
+  if (!u || !h) return;
+  try {
+    const res = await fetch(`${getCloudDbUrl()}/users/${encodeURIComponent(u)}.json?_=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    if (!data || data.passHash !== h) {
+      showToast(state.settings.lang === "my" ? "Cloud ဒေတာ ရှာမတွေ့ပါ" : "Cloud save not found");
+      return;
+    }
+    applyCloudData(data, u, h);
+    showToast(state.settings.lang === "my" ? "Cloud ဒေတာ ပြန်ယူပြီးပါပြီ" : "Restored from cloud");
+  } catch (e) {
+    showToast(state.settings.lang === "my" ? "Cloud ပြန်ယူမရပါ" : "Could not restore from cloud");
+  }
+}
+
 function bindSecurityAndGmailUI() {
   enforceBanIfNeeded();
+  syncCloudAcctUI();
+  const regBtn = $("btn-cloud-register");
+  const logBtn = $("btn-cloud-login");
+  const savBtn = $("btn-cloud-save");
+  const resBtn = $("btn-cloud-restore");
+  const outBtn = $("btn-cloud-logout");
+  if (regBtn) regBtn.addEventListener("click", handleCloudRegister);
+  if (logBtn) logBtn.addEventListener("click", handleCloudLogin);
+  if (savBtn) savBtn.addEventListener("click", handleCloudSaveManual);
+  if (resBtn) resBtn.addEventListener("click", handleCloudRestoreManual);
+  if (outBtn) outBtn.addEventListener("click", () => {
+    state.stats.cloudUsername = "";
+    state.stats.cloudPassHash = "";
+    saveStore();
+    syncCloudAcctUI();
+    showToast(state.settings.lang === "my" ? "အကောင့်မှ ထွက်ပြီးပါပြီ" : "Logged out");
+  });
 }
 
   populateSnow();
