@@ -5407,14 +5407,21 @@ const SF19 = {
   status: "idle", // idle | loading | ready | unavailable
   pending: null,
   initPromise: null,
+  lastFailAt: 0,
   init() {
     if (this.status === "ready") return Promise.resolve(true);
-    if (this.status === "unavailable") return Promise.resolve(false);
+    if (this.status === "unavailable") {
+      // Allow retry after 20s in case user was on slow/offline network during first attempt
+      if (Date.now() - this.lastFailAt < 20000) return Promise.resolve(false);
+      this.status = "idle";
+      this.initPromise = null;
+    }
     if (this.initPromise) return this.initPromise;
     this.status = "loading";
     this.initPromise = new Promise((resolve) => {
-      if (typeof Worker === "undefined") {
+      if (typeof Worker === "undefined" || typeof WebAssembly === "undefined") {
         this.status = "unavailable";
+        this.lastFailAt = Date.now() + 3600000;
         return resolve(false);
       }
       let settled = false;
@@ -5424,9 +5431,11 @@ const SF19 = {
         try { if (this.worker) this.worker.terminate(); } catch (e) {}
         this.worker = null;
         this.status = "unavailable";
+        this.lastFailAt = Date.now();
+        this.initPromise = null;
         resolve(false);
       };
-      const timer = setTimeout(fail, 6500);
+      const timer = setTimeout(fail, 25000);
       try {
         const w = new Worker("./stockfish-19-lite-single.js");
         this.worker = w;
