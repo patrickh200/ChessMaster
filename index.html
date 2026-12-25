@@ -5394,12 +5394,12 @@ function executeMove(moveObj) {
 // Falls back seamlessly to the built-in offline JS engine if not present or unavailable.
 // Stockfish is free software licensed under GPL-3.0 (https://github.com/nmrugg/stockfish.js).
 const SF19_DIFF_OPTS = {
-  beginner: { skill: 0,  movetime: 120,  depth: 4  },
-  easy:     { skill: 3,  movetime: 220,  depth: 6  },
-  medium:   { skill: 7,  movetime: 380,  depth: 8  },
-  hard:     { skill: 12, movetime: 700,  depth: 11 },
-  expert:   { skill: 16, movetime: 1100, depth: 14 },
-  master:   { skill: 20, movetime: 1800, depth: 16 }
+  beginner: { skill: 2,  movetime: 200,  depth: 5  },
+  easy:     { skill: 6,  movetime: 350,  depth: 7  },
+  medium:   { skill: 11, movetime: 600,  depth: 10 },
+  hard:     { skill: 16, movetime: 1000, depth: 13 },
+  expert:   { skill: 19, movetime: 1800, depth: 16 },
+  master:   { skill: 20, movetime: 3000, depth: 20 }
 };
 
 const SF19 = {
@@ -5490,6 +5490,7 @@ const SF19 = {
       }, cfg.movetime + 3500);
       this.pending = finish;
       try {
+        this.worker.postMessage("setoption name UCI_LimitStrength value false");
         this.worker.postMessage("setoption name Skill Level value " + cfg.skill);
         this.worker.postMessage("position fen " + fen);
         this.worker.postMessage(`go depth ${cfg.depth} movetime ${cfg.movetime}`);
