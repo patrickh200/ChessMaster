@@ -759,15 +759,15 @@ body.board-animeroyal {
 }
 .coord-file, .coord-rank {
   position: absolute;
-  font-size: 0.62rem;
-  font-weight: 700;
+  font-size: 9px;
+  font-weight: 800;
   line-height: 1;
   pointer-events: none;
-  z-index: 1;
-  opacity: 0.85;
+  z-index: 3;
+  opacity: 0.78;
 }
-.coord-rank { top: 2px; left: 3px; }
-.coord-file { bottom: 2px; right: 3px; }
+.coord-rank { top: 2px; left: 2px; }
+.coord-file { bottom: 1px; right: 2px; }
 .sq.light .coord-rank, .sq.light .coord-file { color: var(--coord-light); }
 .sq.dark .coord-rank, .sq.dark .coord-file { color: var(--coord-dark); }
 
@@ -1169,10 +1169,10 @@ body.board-animeroyal {
   contain: layout style paint;
 }
 .piece-node img {
-  width: 92%;
-  height: 92%;
-  max-width: 92%;
-  max-height: 92%;
+  width: 88%;
+  height: 88%;
+  max-width: 88%;
+  max-height: 88%;
   transform: none;
   object-fit: contain;
   object-position: center center;
@@ -2349,6 +2349,71 @@ body:not(.in-game) .toast { bottom: 86px !important; }
 .beg-pill.active { background: rgba(198,164,90,0.24); border-color: var(--gold); color: var(--gold-light); }
 .beg-coach-btn { width: 100%; margin-top: 10px; padding: 12px; border-radius: 12px; border: 1.5px solid var(--gold); background: rgba(198,164,90,0.14); color: var(--gold-light); font-size: 0.92rem; font-weight: 800; cursor: pointer; }
 .beg-coach-btn:active { transform: scale(0.985); }
+
+/* v46: Low-End / Battery Saver Mode (Tecno Spark Go 1) */
+body.low-end .liquid-bg,
+body.low-end .liquid-bg::before,
+body.low-end .liquid-bg::after {
+  animation: none !important;
+  filter: none !important;
+  display: none !important;
+}
+body.low-end * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+/* v46: Update Toast */
+#sw-update-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 78px;
+  transform: translateX(-50%);
+  z-index: 9999;
+  background: linear-gradient(135deg, #2b2210, #17150f);
+  color: #fce89d;
+  border: 1.5px solid #d4af37;
+  border-radius: 999px;
+  padding: 9px 16px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#sw-update-toast.show { display: flex; }
+/* v46: Daily Quests compact card */
+.dq-card {
+  margin: 10px 0 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(24, 28, 25, 0.92);
+  border: 1px solid rgba(212, 175, 55, 0.35);
+}
+.dq-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid rgba(255,255,255,0.06);
+  font-size: 0.78rem;
+}
+.dq-row:first-of-type { border-top: none; }
+.dq-btn {
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid #d4af37;
+  background: rgba(212,175,55,0.16);
+  color: #fce89d;
+  font-weight: 700;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+.dq-btn:disabled { opacity: 0.45; cursor: default; }
+
 </style>
 </head>
 <body class="app-theme-obsidian board-blackgold">
@@ -2495,6 +2560,8 @@ body:not(.in-game) .toast { bottom: 86px !important; }
     </nav>
 
     <div class="menu-footer" data-i18n="offline_badge">အင်တာနက်မလိုဘဲ အော့ဖ်လိုင်း ကစားနိုင်ပါသည် · Local Engine</div>
+  
+    <div class="dq-card" id="daily-quests-card"></div>
   </section>
 
   <!-- ================= VS COMPUTER SETUP ================= -->
@@ -2689,6 +2756,10 @@ body:not(.in-game) .toast { bottom: 86px !important; }
           <button class="act-btn" id="btn-redo" disabled>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 14l5-5-5-5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>
             <span>Redo</span>
+          </button>
+          <button class="act-btn" id="btn-copy-pgn" title="Copy PGN">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <span>PGN</span>
           </button>
           <button class="act-btn" id="btn-hint">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z"/></svg>
@@ -2889,6 +2960,14 @@ body:not(.in-game) .toast { bottom: 86px !important; }
           <option value="190" data-i18n="spd_normal">ပုံမှန် (190ms)</option>
           <option value="260" data-i18n="spd_smooth">ညက်ညော (260ms)</option>
         </select>
+      </div>
+      <div class="setting-row">
+        <div class="setting-label">Battery Saver / Low-End Mode (ဖုန်းပေါ့အောင်)</div>
+        <input type="checkbox" id="set-low-end" style="width:20px;height:20px;accent-color:#d4af37;">
+      </div>
+      <div class="setting-row">
+        <div class="setting-label">Diagnostics · Error Log</div>
+        <button type="button" class="secondary-btn" id="btn-view-err-log" style="padding:5px 10px;font-size:0.74rem;">ကြည့်မည်</button>
       </div>
     </div>
 
@@ -3270,6 +3349,7 @@ body:not(.in-game) .toast { bottom: 86px !important; }
       <div id="online-room-code-disp" style="font-size:2.4rem;font-weight:900;letter-spacing:0.22em;color:var(--gold-light);margin:8px 0;">----</div>
       <div style="display:flex;gap:8px;justify-content:center;margin:10px 0;">
         <button class="secondary-btn" id="btn-online-copy" data-i18n="online_copy_code">Code ကူးမည်</button>
+        <button class="secondary-btn" id="btn-online-copy-link">Link ကူးမည်</button>
         <button class="secondary-btn danger" id="btn-online-cancel" data-i18n="cancel">မလုပ်တော့ပါ</button>
       </div>
       <div style="font-size:0.82rem;color:var(--gold);margin-top:8px;" data-i18n="online_waiting">သူငယ်ချင်း ဝင်လာရန် စောင့်နေပါသည်...</div>
@@ -3914,7 +3994,7 @@ const PIECE_STYLES = [
   { id: "minimal", key: "ps_minimal", pairBoard: "aurora" },
   { id: "lowpoly", key: "ps_lowpoly", pairBoard: "slate" },
   { id: "knight",  key: "ps_knight",  pairBoard: "wood" },
-  { id: "neon",    key: "ps_neon",    pairBoard: "arctic" },
+  { id: "neon",    key: "ps_neon",    pairBoard: "slate" },
   { id: "nordic",  key: "ps_nordic",  pairBoard: "marble" },
   { id: "crest",   key: "ps_crest",   pairBoard: "imperial" },
   { id: "royal",      key: "ps_royal",      pairBoard: "christmas" },
@@ -6272,7 +6352,7 @@ function animateMovePieces(layerId, nodesArr, move, game, flipped, onDone) {
   const layer = $(layerId);
   if (!layer) { if (onDone) onDone(); return; }
 
-  const findNode = (idx) => nodesArr.find(n => Number(n.dataset.idx) === idx);
+  const findNode = (idx) => nodesArr.find(n => n && Number(n.dataset.idx) === idx && n.parentNode);
   const mover = findNode(move.from);
   if (!mover) {
     layer.dataset.sig = "";
@@ -6310,24 +6390,46 @@ function animateMovePieces(layerId, nodesArr, move, game, flipped, onDone) {
       const rNode = findNode(base);
       if (rNode) rNode.dataset.idx = String(base + 3);
     }
-    // Refresh signature so syncPiecesStatic stays in sync
-    let boardSig = (flipped ? "1|" : "0|");
-    for (let i = 0; i < 64; i++) boardSig += (game.board[i] || "..") + ",";
-    boardSig += "|" + (state.settings.pieceStyle || "classic");
-    layer.dataset.sig = boardSig;
+    // Strictly verify every DOM piece matches game.board; resync instantly if ANY mismatch occurs!
+    let mismatch = false;
+    let boardCount = 0;
+    for (let i = 0; i < 64; i++) if (game.board[i]) boardCount++;
+    if (nodesArr.length !== boardCount) {
+      mismatch = true;
+    } else {
+      for (let i = 0; i < nodesArr.length; i++) {
+        const nd = nodesArr[i];
+        const idx = Number(nd.dataset.idx);
+        if (!nd.parentNode || game.board[idx] !== nd.dataset.code) {
+          mismatch = true;
+          break;
+        }
+      }
+    }
+    if (mismatch) {
+      layer.dataset.sig = "";
+      syncPiecesStatic(layerId, nodesArr, game, flipped);
+    } else {
+      let boardSig = (flipped ? "1|" : "0|");
+      for (let i = 0; i < 64; i++) boardSig += (game.board[i] || "..") + ",";
+      boardSig += "|" + (state.settings.pieceStyle || "classic");
+      layer.dataset.sig = boardSig;
+    }
     if (onDone) onDone();
   };
 
   if (dur <= 0) {
     if (capNode) {
+      // Immediately detach capNode from nodesArr & invalidate dataset.idx so fast recaptures (e.g. Qxd8+ -> Kxd8) can NEVER collide!
+      capNode.dataset.idx = "-1";
+      const ci = nodesArr.indexOf(capNode);
+      if (ci >= 0) nodesArr.splice(ci, 1);
       capNode.classList.add("capturing");
       const { vr, vc } = idxToVisualRC(capIdx, flipped);
       capNode.style.transform = `translate3d(${vc * 100}%, ${vr * 100}%, 0) scale(0.62)`;
       setTimeout(() => {
         if (capNode.parentNode) capNode.parentNode.removeChild(capNode);
-        const ci = nodesArr.indexOf(capNode);
-        if (ci >= 0) nodesArr.splice(ci, 1);
-      }, 350);
+      }, 180);
     }
     mover.classList.remove("dragging");
     setPieceTransform(mover, move.to, flipped, true);
@@ -7138,9 +7240,13 @@ const SF19 = {
       };
       const timer = setTimeout(fail, 25000);
       try {
+        const host = String(location.hostname || "");
+        if (location.protocol === "about:" || location.protocol === "data:" || host.includes("googleusercontent") || host.includes("scf.usercontent")) {
+          clearTimeout(timer); fail(); return;
+        }
         const w = new Worker("./stockfish-19-lite-single.js");
         this.worker = w;
-        w.onerror = () => { clearTimeout(timer); fail(); };
+        w.onerror = (ev) => { if (ev && ev.preventDefault) ev.preventDefault(); clearTimeout(timer); fail(); };
         w.onmessage = (ev) => {
           const line = String(ev.data || "").trim();
           if (!line) return;
@@ -7247,6 +7353,7 @@ function scheduleCpuMove() {
   state.cpuThinking = true;
   updateGameChrome();
   state.cpuTimer = setTimeout(async () => {
+    try {
     if (state.gameOver || state.currentScreen !== "screen-game") {
       state.cpuThinking = false;
       return;
@@ -7278,6 +7385,7 @@ function scheduleCpuMove() {
     state.cpuThinking = false;
     if (move) executeMove(move);
     else updateGameChrome();
+    } catch (err) { state.cpuThinking = false; }
   }, 220);
 }
 
@@ -8856,8 +8964,9 @@ function init() {
       const rect = dragState.rect;
       const sqW = rect.width / 8;
       const sqH = rect.height / 8;
+      const touchLift = (dragState && dragState.isTouch) ? 22 : 0;
       const x = lastClientX - rect.left - sqW / 2;
-      const y = lastClientY - rect.top - sqH / 2;
+      const y = lastClientY - rect.top - sqH / 2 - touchLift;
       dragState.node.style.transform = `translate3d(${x}px, ${y}px, 0) scale(1.10)`;
     }
 
@@ -9914,8 +10023,12 @@ const HUB_PUZZLES = [
   { cat: "disc", title: "Discovered Check (Knight)", fen: "4k3/8/8/8/4N3/8/4R3/6K1 w - - 0 1", from: "e4", to: "d6", hint: "Knight ကို d6 ခုန်ပြီး Rook check ဖွင့်ပါ။", ok: "Double / Discovered check!" },
   // Endgame
   { cat: "endgame", title: "Promote to Queen", fen: "8/4P2k/8/8/8/8/8/4K3 w - - 0 1", from: "e7", to: "e8", hint: "e7 နယ်ကို e8 ပို့ပြီး Queen ပြောင်းပါ။", ok: "Queen အသစ် ရပါပြီ!" },
-  { cat: "endgame", title: "Passed Pawn Breakthrough", fen: "8/5P1k/5K2/8/8/8/8/8 w - - 0 1", from: "f7", to: "f8", hint: "King ကာကွယ်ထားတဲ့ f8 သို့ နယ်ကို Queen ပြောင်းပါ။", ok: "Queen အသစ် ရပါပြီ!" },
-  { cat: "endgame", title: "Rook Behind Pawn Mate", fen: "3k4/3P4/3K4/8/8/8/8/R7 w - - 0 1", from: "a1", to: "a8", hint: "Rook ကို a8 သို့ ရွှေ့ပြီး ချက်မိတ်ချပါ။", ok: "Checkmate!" }
+  { cat: "endgame", title: "Passed Pawn Breakthrough", fen: "4k3/5P2/5K2/8/p7/8/8/8 w - - 0 1", from: "f7", to: "f8", hint: "f7 နယ်ကို f8 သို့ Queen ပြောင်းပြီး အနိုင်ယူပါ။", ok: "Queen အသစ် ရပါပြီ!" },
+  { cat: "endgame", title: "Rook Behind Pawn Mate", fen: "3k4/3P4/3K4/8/8/8/8/R7 w - - 0 1", from: "a1", to: "a8", hint: "Rook ကို a8 သို့ ရွှေ့ပြီး ချက်မိတ်ချပါ။", ok: "Checkmate!" },
+  { cat: "mate1", title: "Queen & King Kiss Mate", fen: "6k1/5Q2/6K1/8/8/8/8/8 w - - 0 1", from: "f7", to: "g7", hint: "King ကာကွယ်ထားတဲ့ Queen ကို g7 သို့ ရွှေ့ပြီး ချက်မိတ်ချပါ။", ok: "Checkmate!" },
+  { cat: "mate1", title: "Ladder Mate Finish", fen: "4k3/R7/8/8/8/8/1R6/6K1 w - - 0 1", from: "b2", to: "b8", hint: "b2 Rook ကို b8 သို့ တင်ပြီး Ladder Mate ချပါ။", ok: "Checkmate!" },
+  { cat: "mate1", title: "Double Rook Corner", fen: "7k/5R2/6K1/8/8/8/8/R7 w - - 0 1", from: "a1", to: "a8", hint: "a1 Rook ကို a8 သို့ တင်ပြီး ချက်မိတ်ချပါ။", ok: "Checkmate!" },
+  { cat: "mate1", title: "Arabian Mate Finish", fen: "7k/8/5NK1/8/8/8/8/R7 w - - 0 1", from: "a1", to: "a8", hint: "Rook ကို a8 သို့ ရွှေ့ပြီး Arabian Mate ချပါ။", ok: "Checkmate!" }
 ];
 const HUB_LESSONS = [
   { title: "Beginner: Control the Center", moves: ["e4","e5","Nf3","Nc6","Bc4"], notes: ["Start Position", "e4 claims the center immediately.", "Black replies e5 fighting for space.", "Nf3 develops and attacks e5.", "Nc6 defends e5 harmoniously.", "Bc4 aims at the weak f7 square!"] },
@@ -10279,11 +10392,216 @@ function bindSecurityAndGmailUI() {
 
 
   // Register Service Worker only on HTTPS / localhost hosting
-  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
-  }
+  try {
+    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
+  } catch (e) {}
 
 window.addEventListener("DOMContentLoaded", init);
+
+
+/* ================= v46 UPGRADES ================= */
+window.addEventListener("DOMContentLoaded", function initV46Upgrades() {
+  // 1. Compact In-App Error Logger (last 20 errors in localStorage)
+  const ERR_KEY = "cm_err_log";
+  function logAppErr(msg) {
+    try {
+      const list = JSON.parse(localStorage.getItem(ERR_KEY) || "[]");
+      list.unshift({ t: new Date().toISOString().slice(11, 19), m: String(msg || "").slice(0, 180) });
+      localStorage.setItem(ERR_KEY, JSON.stringify(list.slice(0, 20)));
+    } catch (e) {}
+  }
+  window.addEventListener("error", (ev) => logAppErr((ev.message || "Error") + " @" + (ev.lineno || 0)));
+  window.addEventListener("unhandledrejection", (ev) => logAppErr("Promise: " + (ev.reason && ev.reason.message || ev.reason)));
+
+  const errBtn = document.getElementById("btn-view-err-log");
+  if (errBtn) {
+    errBtn.addEventListener("click", () => {
+      let list = [];
+      try { list = JSON.parse(localStorage.getItem(ERR_KEY) || "[]"); } catch (e) {}
+      if (!list.length) {
+        if (typeof showToast === "function") showToast("Error မရှိပါ — All clean ✓");
+        return;
+      }
+      const txt = list.map(x => `[${x.t}] ${x.m}`).join("\n");
+      if (confirm(txt + "\n\nLog ရှင်းမလား?")) {
+        try { localStorage.removeItem(ERR_KEY); } catch (e) {}
+        if (typeof showToast === "function") showToast("Error log ရှင်းပြီးပါပြီ");
+      }
+    });
+  }
+
+  // 2. Low-End / Battery Saver Mode
+  const lowEl = document.getElementById("set-low-end");
+  function applyLowEnd() {
+    const on = !!(typeof state !== "undefined" && state.settings && state.settings.lowEnd);
+    document.body.classList.toggle("low-end", on);
+    if (lowEl) lowEl.checked = on;
+  }
+  if (lowEl) {
+    lowEl.addEventListener("change", () => {
+      if (typeof state === "undefined" || !state.settings) return;
+      state.settings.lowEnd = lowEl.checked;
+      if (typeof saveStore === "function") saveStore();
+      applyLowEnd();
+      if (typeof showToast === "function") showToast(lowEl.checked ? "Battery Saver Mode ON" : "Battery Saver Mode OFF");
+    });
+  }
+  applyLowEnd();
+
+  // 3. Copy PGN helper & button
+  function buildCurrentPgn() {
+    if (!state.game || !Array.isArray(state.game.history) || !state.game.history.length) return "";
+    const parts = [];
+    for (let i = 0; i < state.game.history.length; i++) {
+      const h = state.game.history[i];
+      const san = typeof h === "string" ? h : ((h && (h.san || (h.move && h.move.san))) ? (h.san || h.move.san) : "");
+      if (!san) continue;
+      if (i % 2 === 0) parts.push(`${Math.floor(i / 2) + 1}.`);
+      parts.push(san);
+    }
+    const hdr = `[Event "Chess Master: Myanmar"]\n[Date "${new Date().toISOString().slice(0, 10)}"]\n\n`;
+    return hdr + parts.join(" ");
+  }
+  const pgnBtn = document.getElementById("btn-copy-pgn");
+  if (pgnBtn) {
+    pgnBtn.addEventListener("click", () => {
+      const pgn = buildCurrentPgn();
+      if (!pgn) { showToast("PGN ထုတ်ဖို့ ရွေ့ကွက် မရှိသေးပါ"); return; }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(pgn).then(() => showToast("PGN copy ကူးပြီးပါပြီ! ✓")).catch(() => {});
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = pgn; document.body.appendChild(ta); ta.select();
+        try { document.execCommand("copy"); showToast("PGN copy ကူးပြီးပါပြီ! ✓"); } catch (e) {}
+        ta.remove();
+      }
+    });
+  }
+
+  // 4. Online Invite Link (?room=CODE) + Copy Link button
+  const linkBtn = document.getElementById("btn-online-copy-link");
+  if (linkBtn) {
+    linkBtn.addEventListener("click", () => {
+      const code = state.onlineRoomCode;
+      if (!code) return;
+      const url = `${location.origin}${location.pathname}?room=${encodeURIComponent(code)}`;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(() => showToast("Invite link ကူးပြီးပါပြီ! ✓")).catch(() => {});
+      }
+    });
+  }
+  try {
+    const qp = new URLSearchParams(location.search);
+    const room = (qp.get("room") || "").trim().toUpperCase();
+    const joinInput = document.getElementById("online-join-code");
+    if (room && joinInput) {
+      joinInput.value = room;
+      if (typeof showToast === "function") setTimeout(() => showToast(`Room ${room} ဖိတ်ခေါ်မှု တွေ့ပါတယ်`), 600);
+    }
+  } catch (e) {}
+
+  // 5. Daily Quests (+25 / +30 / +40 M Coins, auto-reset daily)
+  const DQ_KEY = "cm_daily_quests_v1";
+  const DQ_DEFS = [
+    { id: "play1", label: "ဒီနေ့ ၁ ပွဲ ကစားပါ", reward: 25, need: 1 },
+    { id: "puz2",  label: "Puzzle ၂ ပုဒ် ဖြေပါ", reward: 30, need: 2 },
+    { id: "win1",  label: "၁ ပွဲ အနိုင်ရယူပါ", reward: 40, need: 1 }
+  ];
+  function getToday() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+  function loadDQ() {
+    const today = getToday();
+    try {
+      const raw = JSON.parse(localStorage.getItem(DQ_KEY) || "null");
+      if (raw && raw.day === today) return raw;
+    } catch (e) {}
+    return { day: today, prog: { play1: 0, puz2: 0, win1: 0 }, claimed: {} };
+  }
+  function saveDQ(d) {
+    try { localStorage.setItem(DQ_KEY, JSON.stringify(d)); } catch (e) {}
+  }
+  window.bumpDailyQuest = function(id, inc) {
+    const dq = loadDQ();
+    dq.prog[id] = (dq.prog[id] || 0) + (inc || 1);
+    saveDQ(dq);
+    renderDailyQuests();
+  };
+  function renderDailyQuests() {
+    const host = document.getElementById("daily-quests-card");
+    if (!host) return;
+    const dq = loadDQ();
+    host.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+      <span style="font-size:0.78rem;font-weight:900;color:#fce89d;">🎯 Daily Quests</span>
+      <span style="font-size:0.68rem;color:var(--text-sec);">${dq.day}</span>
+    </div>` + DQ_DEFS.map(q => {
+      const cur = Math.min(q.need, dq.prog[q.id] || 0);
+      const done = cur >= q.need;
+      const cl = !!dq.claimed[q.id];
+      return `<div class="dq-row">
+        <span>${q.label} <b style="color:#d4af37;">(${cur}/${q.need})</b></span>
+        <button type="button" class="dq-btn" data-dq="${q.id}" ${(!done || cl) ? "disabled" : ""}>${cl ? "✓ ယူပြီး" : (done ? `Claim +${q.reward}` : `🪙 ${q.reward}`)}</button>
+      </div>`;
+    }).join("");
+    host.querySelectorAll(".dq-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.dq;
+        const def = DQ_DEFS.find(x => x.id === id);
+        const curDq = loadDQ();
+        if (!def || curDq.claimed[id] || (curDq.prog[id] || 0) < def.need) return;
+        curDq.claimed[id] = true;
+        saveDQ(curDq);
+        if (typeof state === "undefined" || !state.stats) return;
+        state.stats.coins = (state.stats.coins || 0) + def.reward;
+        if (typeof saveStore === "function") saveStore();
+        if (typeof updateCoinDisplays === "function") updateCoinDisplays();
+        showToast(`+${def.reward} M Coins ရရှိပါပြီ! 🎉`);
+        renderDailyQuests();
+      });
+    });
+  }
+  renderDailyQuests();
+
+  // Hook into existing stats/game end gently
+  const _origSave = window.saveStore;
+  if (typeof _origSave === "function") {
+    let lastGames = (state.stats.wins || 0) + (state.stats.losses || 0) + (state.stats.draws || 0);
+    let lastWins = state.stats.wins || 0;
+    window.saveStore = function() {
+      const gNow = (state.stats.wins || 0) + (state.stats.losses || 0) + (state.stats.draws || 0);
+      const wNow = state.stats.wins || 0;
+      if (gNow > lastGames) { window.bumpDailyQuest("play1", gNow - lastGames); lastGames = gNow; }
+      if (wNow > lastWins) { window.bumpDailyQuest("win1", wNow - lastWins); lastWins = wNow; }
+      return _origSave.apply(this, arguments);
+    };
+  }
+
+  // 6. Service Worker Update Toast
+  const swToast = document.getElementById("sw-update-toast");
+  try {
+    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+      navigator.serviceWorker.getRegistration().then(reg => {
+      if (!reg) return;
+      const showUpd = () => {
+        if (!swToast) return;
+        swToast.classList.add("show");
+        swToast.onclick = () => location.reload();
+      };
+      if (reg.waiting) showUpd();
+      reg.addEventListener("updatefound", () => {
+        const nw = reg.installing;
+        if (nw) nw.addEventListener("statechange", () => {
+          if (nw.state === "installed" && navigator.serviceWorker.controller) showUpd();
+        });
+      });
+      }).catch(() => {});
+    }
+  } catch (e) {}
+});
+
 </script>
 
 <!-- ================= BAN / SUSPENSION OVERLAY ================= -->
@@ -10379,5 +10697,6 @@ window.addEventListener("DOMContentLoaded", init);
   </div>
 </div>
 
+<div id="sw-update-toast" role="button" tabindex="0">✨ Update အသစ်ရောက်ပါပြီ — Tap to refresh</div>
 </body>
 </html>
